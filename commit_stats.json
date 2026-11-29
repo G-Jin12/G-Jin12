@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "username": "G-Jin12",
+  "source": "github-search-commits",
+  "scope": "all-searchable-time",
+  "timezone": "Asia/Seoul",
+  "date_basis": "author_date",
+  "deduplication": "sha",
+  "total_commits": 426,
+  "raw_search_count": 426,
+  "public_search_count": 79,
+  "private_search_count": 347,
+  "duplicates_removed": 0,
+  "counts": {
+    "Morning": 52,
+    "Daytime": 228,
+    "Evening": 101,
+    "Night": 45
+  }
+}
