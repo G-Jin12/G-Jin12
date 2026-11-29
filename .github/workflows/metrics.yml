@@ -2,34 +2,52 @@ name: Metrics — Starlists
 
 on:
   schedule:
+    # 매일 KST 오전 9시 실행
     - cron: '0 0 * * *'
+
   workflow_dispatch:
-  push:
-    branches:
-      - main
-      - master
 
 permissions:
   contents: write
+
+concurrency:
+  group: metrics-starlists
+  cancel-in-progress: true
 
 jobs:
   starlists:
     name: Render starlists SVG
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
+      # 1. GitHub 인증 토큰 사전 검증
+      - name: Validate GitHub token
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          authenticated_user=$(gh api user --jq '.login')
+
+          echo "Authenticated user: $authenticated_user"
+
+          if [ "$authenticated_user" != "G-Jin12" ]; then
+            echo "Unexpected GitHub account"
+            exit 1
+          fi
+
+      # 2. Starlists SVG 생성
       - name: Generate starlists metrics
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.plugin.starlists.svg
-          token: ${{ secrets.PERSONAL_TOKEN }}
+          token: ${{ secrets.GH_TOKEN }}
           user: G-Jin12
 
           base: ""
           template: classic
 
-          # ── Q2 반영: 표시할 리스트 3개, 각 리스트당 저장소 2개 ──
           plugin_starlists: yes
-          plugin_starlists_limit: 3                    # 별표 컬렉션 3개
-          plugin_starlists_limit_repositories: 2       # 각 컬렉션 안에서 2개씩
+          plugin_starlists_limit: 3
+          plugin_starlists_limit_repositories: 2
           plugin_starlists_languages: yes
-          plugin_starlists_shuffle_repositories: no    # 고정된 항목 표시
+          plugin_starlists_shuffle_repositories: no
