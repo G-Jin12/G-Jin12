@@ -1,4 +1,3 @@
-
 name: Waka Readme
 
 on:
@@ -20,7 +19,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # ==================================================
       # 1. WakaTime 주간 언어별 사용량 업데이트
+      # ==================================================
       - name: Update WakaTime language stats
         uses: anmol098/waka-readme-stats@master
         with:
@@ -45,15 +46,19 @@ jobs:
           SHOW_TOTAL_CODE_TIME: "False"
           SHOW_UPDATED_DATE: "False"
 
-          DEBUG_LOGGING: "True"
+          DEBUG_LOGGING: "False"
 
-      # 2. WakaTime 업데이트 이후 최신 README 가져오기
+      # ==================================================
+      # 2. 최신 README 가져오기
+      # ==================================================
       - name: Checkout latest README
         uses: actions/checkout@v4
         with:
           ref: main
 
-      # 3. neofetch 기준 커밋 시간대 분석
+      # ==================================================
+      # 3. GitHub 전체 커밋 수집 및 시간대 분석
+      # ==================================================
       - name: Update GitHub commit time stats
         env:
           STATS_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -64,7 +69,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
-          from datetime import datetime
+          from datetime import datetime, date, timedelta
           from pathlib import Path
           from urllib.parse import urlencode
           from urllib.request import Request, urlopen
@@ -78,57 +83,224 @@ jobs:
           END = "<!--END_SECTION:commit-time-->"
           WAKA_MARKER = "<!--START_SECTION:waka-->"
 
-          def fetch_commits(page):
-              params = urlencode({
-                  "q": f"author:{USERNAME}",
-                  "per_page": 100,
-                  "page": page,
-              })
+          # ----------------------------------------------
+          # GitHub API 요청
+          # ----------------------------------------------
+          def github_api(endpoint, params=None):
+              url = "https://api.github.com/" + endpoint
 
-              url = (
-                  "https://api.github.com/search/commits?"
-                  + params
-              )
+              if params:
+                  url += "?" + urlencode(params)
 
               req = Request(
                   url,
                   headers={
                       "Authorization": f"Bearer {TOKEN}",
                       "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
                   },
               )
 
               with urlopen(req, timeout=60) as res:
                   return json.load(res)
 
-          # GitHub Search API 결과 수집
-          first = fetch_commits(1)
-          total = first["total_count"]
+          # ----------------------------------------------
+          # 인증 계정 검증
+          # ----------------------------------------------
+          authenticated_user = github_api("user")["login"]
 
-          if first.get("incomplete_results"):
-              raise RuntimeError("Incomplete GitHub search")
-
-          if total > 1000:
+          if authenticated_user.lower() != USERNAME.lower():
               raise RuntimeError(
-                  "Over 1000 commits: date partitioning required"
+                  "Unexpected GitHub account: "
+                  + authenticated_user
               )
 
-          commits = first["items"]
+          print("Authenticated user:", authenticated_user)
 
-          for page in range(2, (total + 99) // 100 + 1):
-              result = fetch_commits(page)
+          # ----------------------------------------------
+          # 커밋 검색
+          # ----------------------------------------------
+          def fetch_commits(query, page=1):
+              result = github_api(
+                  "search/commits",
+                  {
+                      "q": query,
+                      "sort": "author-date",
+                      "order": "desc",
+                      "per_page": 100,
+                      "page": page,
+                  },
+              )
 
               if result.get("incomplete_results"):
-                  raise RuntimeError("Incomplete search page")
+                  raise RuntimeError(
+                      "Incomplete GitHub search result"
+                  )
 
-              commits.extend(result["items"])
+              return result
 
-          if len(commits) != total:
-              raise RuntimeError(
-                  f"Commit count mismatch: {len(commits)} != {total}"
+          base_query = f"author:{USERNAME}"
+
+          # ----------------------------------------------
+          # Public / Private 검색 결과 확인
+          # ----------------------------------------------
+          def search_count(query):
+              result = github_api(
+                  "search/commits",
+                  {
+                      "q": query,
+                      "per_page": 1,
+                  },
               )
 
+              if result.get("incomplete_results"):
+                  raise RuntimeError("Incomplete count result")
+
+              return result["total_count"]
+
+          raw_total = search_count(base_query)
+
+          public_total = search_count(
+              base_query + " is:public"
+          )
+
+          private_total = search_count(
+              base_query + " is:private"
+          )
+
+          print("Raw search total:", raw_total)
+          print("Public search total:", public_total)
+          print("Private search total:", private_total)
+
+          # 기존에 비공개 커밋이 존재하므로
+          # Private 조회가 갑자기 0이면 인증 권한 확인
+          if private_total == 0:
+              raise RuntimeError(
+                  "No private commits found. "
+                  "Check GH_TOKEN repository permissions."
+              )
+
+          # ----------------------------------------------
+          # 페이지 단위 커밋 수집
+          # ----------------------------------------------
+          def collect_query(query):
+              first = fetch_commits(query, 1)
+              total = first["total_count"]
+
+              if total > 1000:
+                  raise RuntimeError(
+                      "Search partition exceeds 1000 commits"
+                  )
+
+              items = list(first["items"])
+
+              for page in range(
+                  2,
+                  (total + 99) // 100 + 1
+              ):
+                  result = fetch_commits(query, page)
+
+                  if result["total_count"] != total:
+                      raise RuntimeError(
+                          "Search count changed during pagination"
+                      )
+
+                  items.extend(result["items"])
+
+              if len(items) != total:
+                  raise RuntimeError(
+                      f"Commit count mismatch: "
+                      f"{len(items)} != {total}"
+                  )
+
+              # 검색 중 페이지 이동에 따른 중복 검증
+              keys = {
+                  (
+                      item["repository"]["full_name"],
+                      item["sha"]
+                  )
+                  for item in items
+              }
+
+              if len(keys) != len(items):
+                  raise RuntimeError(
+                      "Duplicate search rows detected"
+                  )
+
+              return items
+
+          # ----------------------------------------------
+          # 1000개 초과 시 검색 기간 자동 분할
+          # ----------------------------------------------
+          def collect_range(start_date, end_date):
+              query = (
+                  f"{base_query} "
+                  f"author-date:"
+                  f"{start_date.isoformat()}"
+                  f"..{end_date.isoformat()}"
+              )
+
+              result = fetch_commits(query, 1)
+              total = result["total_count"]
+
+              if total <= 1000:
+                  return collect_query(query)
+
+              if start_date >= end_date:
+                  raise RuntimeError(
+                      "More than 1000 commits in one day"
+                  )
+
+              midpoint = start_date + (
+                  end_date - start_date
+              ) // 2
+
+              return (
+                  collect_range(
+                      start_date,
+                      midpoint
+                  )
+                  + collect_range(
+                      midpoint + timedelta(days=1),
+                      end_date
+                  )
+              )
+
+          # ----------------------------------------------
+          # 전체 기간 커밋 조회
+          # ----------------------------------------------
+          if raw_total <= 1000:
+              commits = collect_query(base_query)
+
+          else:
+              commits = collect_range(
+                  date(1970, 1, 1),
+                  date(2099, 12, 31),
+              )
+
+          if len(commits) != raw_total:
+              raise RuntimeError(
+                  f"Search total changed: "
+                  f"{len(commits)} != {raw_total}"
+              )
+
+          # ----------------------------------------------
+          # Commit SHA 기준 중복 제거
+          # ----------------------------------------------
+          unique_commits = {}
+
+          for item in commits:
+              sha = item["sha"]
+              unique_commits.setdefault(sha, item)
+
+          commits = list(unique_commits.values())
+
+          total = len(commits)
+          duplicates_removed = raw_total - total
+
+          # ----------------------------------------------
           # 한국시간 기준 시간대별 집계
+          # ----------------------------------------------
           counts = {
               "Morning": 0,
               "Daytime": 0,
@@ -138,13 +310,20 @@ jobs:
 
           for item in commits:
               info = item["commit"]
-              person = (
-                  info.get("committer")
-                  or info.get("author")
-              )
+
+              # 실제 작성 시각 기준
+              person = info.get("author")
+
+              if not person or not person.get("date"):
+                  raise RuntimeError(
+                      "Commit author date unavailable"
+                  )
 
               dt = datetime.fromisoformat(
-                  person["date"].replace("Z", "+00:00")
+                  person["date"].replace(
+                      "Z",
+                      "+00:00"
+                  )
               ).astimezone(TIMEZONE)
 
               hour = dt.hour
@@ -158,10 +337,51 @@ jobs:
               else:
                   counts["Night"] += 1
 
-          # README 출력 형식 생성
+          # ----------------------------------------------
+          # 최종 합계 검증
+          # ----------------------------------------------
+          if sum(counts.values()) != total:
+              raise RuntimeError(
+                  "Time-of-day total mismatch"
+              )
+
+          # ----------------------------------------------
+          # neofetch와 공유할 JSON 생성
+          # ----------------------------------------------
+          stats = {
+              "schema_version": 1,
+              "username": USERNAME,
+              "source": "github-search-commits",
+              "scope": "all-searchable-time",
+              "timezone": "Asia/Seoul",
+              "date_basis": "author_date",
+              "deduplication": "sha",
+              "total_commits": total,
+              "raw_search_count": raw_total,
+              "public_search_count": public_total,
+              "private_search_count": private_total,
+              "duplicates_removed": duplicates_removed,
+              "counts": counts,
+          }
+
+          stats_path = Path("commit_stats.json")
+
+          stats_path.write_text(
+              json.dumps(
+                  stats,
+                  ensure_ascii=False,
+                  indent=2
+              ) + "\n",
+              encoding="utf-8",
+          )
+
+          # ----------------------------------------------
+          # README 출력 형식
+          # ----------------------------------------------
           day_count = (
               counts["Morning"] + counts["Daytime"]
           )
+
           night_count = (
               counts["Evening"] + counts["Night"]
           )
@@ -172,7 +392,11 @@ jobs:
               else "**I'm an Early 🐤**"
           )
 
-          lines = [title, "", "```text"]
+          lines = [
+              title,
+              "",
+              "```text"
+          ]
 
           categories = [
               ("🌞", "Morning"),
@@ -183,17 +407,27 @@ jobs:
 
           for emoji, name in categories:
               count = counts[name]
+
               percent = (
-                  count / total * 100 if total else 0
+                  count / total * 100
+                  if total else 0
               )
 
-              filled = min(25, round(percent / 4))
-              bar = "█" * filled + "░" * (25 - filled)
+              filled = min(
+                  25,
+                  round(percent / 4)
+              )
+
+              bar = (
+                  "█" * filled
+                  + "░" * (25 - filled)
+              )
 
               lines.append(
                   f"{emoji} {name:<9} "
                   f"{count:>4} commits  "
-                  f"{bar}  {percent:05.2f} %"
+                  f"{bar}  "
+                  f"{percent:05.2f} %"
               )
 
           lines.append("```")
@@ -204,8 +438,11 @@ jobs:
               + "\n" + END
           )
 
-          # README에서 별도 commit-time 영역 관리
+          # ----------------------------------------------
+          # README 업데이트
+          # ----------------------------------------------
           readme_path = Path("README.md")
+
           readme = readme_path.read_text(
               encoding="utf-8"
           )
@@ -213,6 +450,7 @@ jobs:
           if START in readme and END in readme:
               before = readme.split(START, 1)[0]
               after = readme.split(END, 1)[1]
+
               updated = before + section + after
 
           elif START not in readme and END not in readme:
@@ -234,21 +472,37 @@ jobs:
 
           if updated != readme:
               readme_path.write_text(
-                  updated, encoding="utf-8"
+                  updated,
+                  encoding="utf-8"
               )
 
-          print("GitHub Search total:", total)
+          # ----------------------------------------------
+          # 최종 로그
+          # ----------------------------------------------
+          print("===================================")
+          print("Raw search count:", raw_total)
+          print("Public search count:", public_total)
+          print("Private search count:", private_total)
+          print("Duplicates removed:", duplicates_removed)
+          print("Unique commits:", total)
           print("Time-of-day counts:", counts)
+          print("Time-of-day total:", sum(counts.values()))
           print("README updated:", updated != readme)
+          print("commit_stats.json generated")
+          print("===================================")
           PY
 
-          # 4. 변경 내용이 있을 때만 커밋
+      # ==================================================
+      # 4. README 및 공유 JSON 업데이트
+      # ==================================================
+      - name: Commit and push updated stats
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add README.md
+          git add README.md commit_stats.json
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update commit time stats"
+            git commit -m "Update GitHub commit stats"
             git push origin HEAD:main
           fi
