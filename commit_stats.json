@@ -6,15 +6,15 @@
   "timezone": "Asia/Seoul",
   "date_basis": "author_date",
   "deduplication": "sha",
-  "total_commits": 426,
-  "raw_search_count": 426,
-  "public_search_count": 79,
-  "private_search_count": 347,
+  "total_commits": 444,
+  "raw_search_count": 444,
+  "public_search_count": 82,
+  "private_search_count": 362,
   "duplicates_removed": 0,
   "counts": {
     "Morning": 52,
-    "Daytime": 228,
-    "Evening": 101,
-    "Night": 45
+    "Daytime": 232,
+    "Evening": 113,
+    "Night": 47
   }
 }
