@@ -55,9 +55,7 @@
 
 ```text
 💬 Programming Languages: 
-Other                    1 hr 12 mins        ██████████████░░░░░░░░░░░   55.93 % 
-Git Config               48 mins             █████████░░░░░░░░░░░░░░░░   37.23 % 
-Text                     8 mins              ██░░░░░░░░░░░░░░░░░░░░░░░   06.83 % 
+No Activity Tracked This Week
 ```
 
 
