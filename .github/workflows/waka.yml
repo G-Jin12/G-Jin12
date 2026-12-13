@@ -52,7 +52,7 @@ jobs:
       # 2. 최신 README 가져오기
       # ==================================================
       - name: Checkout latest README
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
 
