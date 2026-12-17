@@ -55,7 +55,7 @@
 
 ```text
 💬 Programming Languages: 
-Other                    7 mins              █████████████████████████   100.00 % 
+Other                    22 mins             █████████████████████████   100.00 % 
 ```
 
 
