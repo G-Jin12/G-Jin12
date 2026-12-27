@@ -55,8 +55,8 @@
 
 ```text
 💬 Programming Languages: 
-Other                    4 hrs 26 mins       ████████████████████████░   97.15 % 
-Git Config               7 mins              █░░░░░░░░░░░░░░░░░░░░░░░░   02.85 % 
+Other                    3 hrs 7 mins        ████████████████████████░   95.99 % 
+Git Config               7 mins              █░░░░░░░░░░░░░░░░░░░░░░░░   04.01 % 
 ```
 
 
